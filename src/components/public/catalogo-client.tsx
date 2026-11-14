@@ -26,9 +26,13 @@ export default function CatalogoClient({
 
   const marcas = useMemo(() => ['todas', ...Array.from(new Set(modelos.map((m) => m.ficha.marca)))], [modelos])
 
+  // If the inventory sync is missing/empty, show the full lineup (prices "a consultar")
+  // instead of an empty catalog.
+  const hasInventory = useMemo(() => modelos.some((m) => m.units > 0), [modelos])
+
   const filtered = useMemo(() => {
     return modelos.filter(({ ficha, units, precioDesde }) => {
-      if (units === 0) return false
+      if (hasInventory && units === 0) return false
       if (brandFilter !== 'todas' && ficha.marca.toLowerCase() !== brandFilter.toLowerCase()) return false
       if (priceMax && precioDesde && precioDesde > priceMax) return false
       if (demoOnly) return false // demo filter is not applicable with current data structure
@@ -38,7 +42,7 @@ export default function CatalogoClient({
       }
       return true
     }).sort((a, b) => b.units - a.units)
-  }, [modelos, brandFilter, priceMax, demoOnly, search])
+  }, [modelos, hasInventory, brandFilter, priceMax, demoOnly, search])
 
   const totalUnidades = filtered.reduce((s, m) => s + m.units, 0)
 
@@ -56,7 +60,7 @@ export default function CatalogoClient({
           <div>
             <h1 className="font-display font-extrabold text-[34px] sm:text-[42px] leading-tight">Catálogo</h1>
             <p className="text-muted-warm mt-2 text-[17px]">
-              <span className="font-semibold text-ink">{filtered.length}</span> modelos · Jeep, RAM, Fiat, Peugeot y Dodge
+              <span className="font-semibold text-ink">{filtered.length}</span> {filtered.length === 1 ? 'modelo' : 'modelos'} · Jeep, RAM, Fiat, Peugeot y Dodge
             </p>
           </div>
           <p className="text-[14px] text-muted-warm max-w-sm">
@@ -139,10 +143,11 @@ export default function CatalogoClient({
                     <ModelImage
                       src={covers[ficha.id] ?? null}
                       alt={`${ficha.marca} ${ficha.modelo}`}
-                      phLabel={`foto · ${ficha.marca} ${ficha.modelo}`}
+                      marca={ficha.marca}
+                      modelo={ficha.modelo}
                     />
                     <div className="absolute top-3 left-3 flex flex-col gap-1.5">
-                      {units <= 2 && (
+                      {units > 0 && units <= 2 && (
                         <span className="inline-flex items-center gap-1.5 bg-amber-400 text-amber-900 text-[12px] font-semibold px-2.5 py-1 rounded-full">
                           <span className="w-1.5 h-1.5 rounded-full bg-amber-700" />
                           {units === 1 ? '¡Última unidad!' : '2 disponibles'}
@@ -170,9 +175,9 @@ export default function CatalogoClient({
                           </>
                         ) : (
                           <>
-                            <div className="text-[12px] text-muted-warm">Precio desde</div>
+                            <div className="text-[12px] text-muted-warm">{precioDesde ? 'Precio desde' : 'Precio'}</div>
                             <div className="font-display font-extrabold text-azul-800 text-[22px] leading-none">
-                              {precioDesde ? formatMXN(precioDesde) : 'Consultar'}
+                              {precioDesde ? formatMXN(precioDesde) : 'A consultar'}
                             </div>
                           </>
                         )}

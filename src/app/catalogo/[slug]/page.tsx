@@ -6,10 +6,9 @@ import PublicNav from '@/components/public/public-nav'
 import PublicFooter from '@/components/public/public-footer'
 import FloatingWhatsApp from '@/components/public/floating-whatsapp'
 import { MODELOS } from '@/lib/fichas-data'
-import { getCatalogData } from '@/lib/catalogo-db'
-import { getModelPhotos } from '@/lib/catalog-photos'
+import { getCatalogData, getCoverPhotos, getModelPhotosSafe as getModelPhotos } from '@/lib/catalogo-db'
 import ModelImage from '@/components/public/model-image'
-import { formatMXN, waUrl } from '@/lib/catalogo-utils'
+import { formatMXN, nombreModelo, waUrl } from '@/lib/catalogo-utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,7 +21,7 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
   const model = MODELOS.find((m) => m.id === slug)
   if (!model) notFound()
 
-  const [catalog, allPhotos] = await Promise.all([getCatalogData(), getModelPhotos(model.id)])
+  const [catalog, allPhotos, covers] = await Promise.all([getCatalogData(), getModelPhotos(model.id), getCoverPhotos()])
   const entry = catalog.find((m) => m.ficha.id === model.id)
   const coverPhoto = allPhotos.find((p) => p.versionId === null)?.url ?? null
   const units = entry?.units ?? 0
@@ -36,7 +35,18 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
   const waMsgGeneral = `Hola Edith, me interesa el ${model.marca} ${model.modelo} ${model.año}. ¿Qué versiones tienes disponibles y a qué precio?`
 
   // Related models (same brand or first 3 others)
-  const otros = MODELOS.filter((m) => m.id !== model.id && m.marca === model.marca).slice(0, 3)
+  const sameBrand = MODELOS.filter((m) => m.id !== model.id && m.marca === model.marca)
+  const otros = [...sameBrand, ...MODELOS.filter((m) => m.id !== model.id && m.marca !== model.marca)].slice(0, 3)
+  const coverGallery = allPhotos.filter((p) => p.versionId === null)
+
+  // Comparator: only rows where at least one version has a real value
+  const compRows = (model.versiones[0]?.categorias.find((c) => c.id === 'desempeno')?.specs ?? [])
+    .map((s) => s.label)
+    .filter((label) => model.versiones.some((v) => {
+      const val = v.categorias.find((c) => c.id === 'desempeno')?.specs.find((s) => s.label === label)?.valor
+      return val && val !== '—'
+    }))
+    .slice(0, 6)
 
   return (
     <div className="font-hanken bg-paper text-ink">
@@ -52,7 +62,7 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
             <span className="mx-1.5">/</span>
             <Link href="/catalogo" className="hover:text-azul-700 transition-colors">Catálogo</Link>
             <span className="mx-1.5">/</span>
-            <span className="text-ink">{model.marca} {model.modelo}</span>
+            <span className="text-ink">{nombreModelo(model.marca, model.modelo)}</span>
           </nav>
 
           <div className="grid lg:grid-cols-12 gap-8 items-start">
@@ -62,23 +72,19 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
                 <ModelImage
                   src={coverPhoto}
                   alt={`${model.marca} ${model.modelo} ${model.año}`}
-                  phLabel={`foto · ${model.marca} ${model.modelo} ${model.año}`}
+                  marca={model.marca}
+                  modelo={`${model.modelo} ${model.año}`}
                 />
               </div>
-              <div className="grid grid-cols-4 gap-3 mt-3">
-                {allPhotos.filter((p) => p.versionId === null).slice(1, 5).map((p, i) => (
-                  <div key={p.id} className="rounded-xl aspect-[4/3] overflow-hidden border border-line">
-                    <ModelImage src={p.url} alt={`Vista ${i + 2}`} />
-                  </div>
-                ))}
-                {allPhotos.filter((p) => p.versionId === null).length <= 1 &&
-                  ['exterior', 'interior', 'tablero', 'cajuela'].map((view) => (
-                    <div key={view} className="ph rounded-xl aspect-[4/3] flex items-center justify-center border border-line">
-                      <span className="ph-tag" style={{ fontSize: 9 }}>{view}</span>
+              {coverGallery.length > 1 && (
+                <div className="grid grid-cols-4 gap-3 mt-3">
+                  {coverGallery.slice(1, 5).map((p, i) => (
+                    <div key={p.id} className="rounded-xl aspect-[4/3] overflow-hidden border border-line">
+                      <ModelImage src={p.url} alt={`${model.modelo} · vista ${i + 2}`} />
                     </div>
-                  ))
-                }
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Summary + CTA */}
@@ -88,8 +94,8 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
                   {model.marca} · {model.año}
                 </span>
                 {units === 0 ? (
-                  <span className="inline-flex items-center gap-1.5 bg-gray-100 text-gray-500 text-[12px] font-semibold px-2.5 py-1 rounded-full">
-                    Sin unidades
+                  <span className="inline-flex items-center gap-1.5 bg-azul-50 text-azul-800 text-[12px] font-semibold px-2.5 py-1 rounded-full border border-azul-100">
+                    Bajo pedido
                   </span>
                 ) : units === 1 ? (
                   <span className="inline-flex items-center gap-1.5 bg-amber-400 text-amber-900 text-[12px] font-semibold px-2.5 py-1 rounded-full">
@@ -117,14 +123,14 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
                 <div>
                   {descuento !== null ? (
                     <>
-                      {precioDesde && <div className="text-[15px] text-muted-warm line-through">{formatMXN(precioDesde)}</div>}
+                      {listaDelEspecial && <div className="text-[15px] text-muted-warm line-through">{formatMXN(listaDelEspecial)}</div>}
                       <div className="font-display font-extrabold text-azul-700 text-[34px] leading-none">{formatMXN(precioEspecial!)}</div>
                     </>
                   ) : (
                     <>
-                      <div className="text-[13px] text-muted-warm">Precio desde</div>
+                      <div className="text-[13px] text-muted-warm">{precioDesde ? 'Precio desde' : 'Precio'}</div>
                       <div className="font-display font-extrabold text-azul-800 text-[34px] leading-none">
-                        {precioDesde ? formatMXN(precioDesde) : 'Consultar'}
+                        {precioDesde ? formatMXN(precioDesde) : 'A consultar'}
                       </div>
                     </>
                   )}
@@ -226,17 +232,19 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
 
                     {(() => {
                       const vPrecio = preciosPorVersion[version.id] ?? precioDesde
-                      if (!vPrecio) return null
                       return (
                         <div className="mt-3 flex items-end gap-2 flex-wrap">
                           <div>
-                            <span className="text-[12px] text-muted-warm">desde </span>
-                            <div className="font-display font-extrabold text-azul-800 text-[24px] leading-none">{formatMXN(vPrecio)}</div>
+                            <span className="text-[12px] text-muted-warm">{vPrecio ? 'desde ' : 'Precio'}</span>
+                            <div className="font-display font-extrabold text-azul-800 text-[24px] leading-none">{vPrecio ? formatMXN(vPrecio) : 'A consultar'}</div>
                           </div>
                         </div>
                       )
                     })()}
 
+                    {specs.length === 0 && (
+                      <p className="mt-4 text-[14px] text-muted-warm flex-1">Te comparto la ficha técnica completa de esta versión por WhatsApp.</p>
+                    )}
                     {specs.length > 0 && (
                       <ul className="mt-4 space-y-2 text-[14px] text-ink/80 flex-1">
                         {specs.map((spec) => (
@@ -272,6 +280,7 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
         </section>
 
         {/* ── Comparador de versiones ────────────────────────────────────────── */}
+        {model.versiones.length > 1 && compRows.length > 0 && (
         <section className="max-w-[1200px] mx-auto px-5 py-14">
           <h2 className="font-display font-extrabold text-[28px] sm:text-[34px] leading-tight mb-2">
             Compara las versiones
@@ -294,16 +303,14 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
               </thead>
               <tbody>
                 {(() => {
-                  const refCat = model.versiones[0].categorias.find((c) => c.id === 'desempeno')
-                  const rows = refCat?.specs.slice(0, 6) ?? []
-                  return rows.map((spec, i) => (
-                    <tr key={spec.label} className={i % 2 === 0 ? 'bg-white' : ''}>
+                  return compRows.map((label, i) => (
+                    <tr key={label} className={i % 2 === 0 ? 'bg-white' : ''}>
                       <td className={`p-3 font-semibold text-muted-warm sticky left-0 z-10 ${i % 2 === 0 ? 'bg-white' : 'bg-paper'}`}>
-                        {spec.label}
+                        {label}
                       </td>
                       {model.versiones.map((v, vi) => {
                         const cat = v.categorias.find((c) => c.id === 'desempeno')
-                        const val = cat?.specs.find((s) => s.label === spec.label)?.valor ?? '—'
+                        const val = cat?.specs.find((s) => s.label === label)?.valor ?? '—'
                         return (
                           <td key={v.id} className={`p-3 border-t border-line text-ink ${vi === 0 ? 'bg-azul-50/60' : ''}`}>
                             {val}
@@ -317,6 +324,7 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
             </table>
           </div>
         </section>
+        )}
 
         {/* ── Financiamiento mini ────────────────────────────────────────────── */}
         <section className="max-w-[1200px] mx-auto px-5 pb-14">
@@ -351,16 +359,16 @@ export default async function ModeloDetailPage({ params }: { params: Promise<{ s
             <div className="grid sm:grid-cols-3 gap-5">
               {otros.map((m) => (
                 <Link key={m.id} href={`/catalogo/${m.id}`} className="group bg-white border border-line rounded-2xl overflow-hidden hover:shadow-lg transition-all">
-                  <div className="ph aspect-[16/10] flex items-center justify-center">
-                    <span className="ph-tag">foto · {m.marca} {m.modelo}</span>
+                  <div className="aspect-[16/10] overflow-hidden">
+                    <ModelImage src={covers[m.id] ?? null} alt={`${m.marca} ${m.modelo}`} marca={m.marca} modelo={m.modelo} compact />
                   </div>
                   <div className="p-4">
-                    <div className="text-[12px] uppercase tracking-[0.14em] text-muted-warm font-semibold">{m.marca}</div>
+                    <div className="text-[12px] uppercase tracking-[0.14em] text-muted-warm font-semibold">{m.marca} · {m.año}</div>
                     <div className="font-display font-bold text-[18px] text-ink">{m.modelo}</div>
                     <div className="font-display font-extrabold text-azul-800 mt-1">
                       {catalog.find((c) => c.ficha.id === m.id)?.precioDesde
                         ? `desde ${formatMXN(catalog.find((c) => c.ficha.id === m.id)!.precioDesde!)}`
-                        : 'Consultar'}
+                        : 'Precio a consultar'}
                     </div>
                   </div>
                 </Link>

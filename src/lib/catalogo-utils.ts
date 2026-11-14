@@ -201,3 +201,8 @@ export function parseInventarioForCatalog(
     }
   })
 }
+
+/** "RAM" + "RAM 1200" → "RAM 1200" (avoid repeating the brand). */
+export function nombreModelo(marca: string, modelo: string): string {
+  return modelo.toLowerCase().startsWith(marca.toLowerCase()) ? modelo : `${marca} ${modelo}`
+}

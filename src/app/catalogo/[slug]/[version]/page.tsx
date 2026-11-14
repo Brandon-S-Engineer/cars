@@ -7,10 +7,9 @@ import PublicFooter from '@/components/public/public-footer'
 import FloatingWhatsApp from '@/components/public/floating-whatsapp'
 import FinanceCalculator from '@/components/public/finance-calculator'
 import { MODELOS } from '@/lib/fichas-data'
-import { getCatalogData } from '@/lib/catalogo-db'
-import { getModelPhotos } from '@/lib/catalog-photos'
+import { getCatalogData, getModelPhotosSafe as getModelPhotos } from '@/lib/catalogo-db'
 import ModelImage from '@/components/public/model-image'
-import { formatMXN, waUrl } from '@/lib/catalogo-utils'
+import { formatMXN, nombreModelo, waUrl } from '@/lib/catalogo-utils'
 
 export const dynamic = 'force-dynamic'
 
@@ -38,7 +37,12 @@ export default async function VersionDetailPage({
   const versionPhotos = allPhotos.filter((p) => p.versionId === version.id)
   const coverPhoto = versionPhotos[0]?.url ?? allPhotos.find((p) => p.versionId === null)?.url ?? null
   const units = entry?.units ?? 0
-  const precioDesde = entry?.precioDesde ?? null
+  const preciosPorVersion = entry?.preciosPorVersion ?? {}
+  const precioDesde = preciosPorVersion[version.id] ?? entry?.precioDesde ?? null
+  const versionGallery = versionPhotos.length > 0 ? versionPhotos : allPhotos.filter((p) => p.versionId === null)
+  const categorias = version.categorias
+    .map((cat) => ({ ...cat, specs: cat.specs.filter((s) => s.valor && s.valor !== '—') }))
+    .filter((cat) => cat.specs.length > 0)
 
   const waMsg = `Hola Edith, me interesa el ${model.marca} ${model.modelo} ${model.año} versión ${version.nombre} (${precioDesde ? formatMXN(precioDesde) : 'consultar precio'}). ¿Está disponible?`
 
@@ -58,7 +62,7 @@ export default async function VersionDetailPage({
             <span className="mx-1.5">/</span>
             <Link href="/catalogo" className="hover:text-azul-700 transition-colors">Catálogo</Link>
             <span className="mx-1.5">/</span>
-            <Link href={`/catalogo/${model.id}`} className="hover:text-azul-700 transition-colors">{model.marca} {model.modelo}</Link>
+            <Link href={`/catalogo/${model.id}`} className="hover:text-azul-700 transition-colors">{nombreModelo(model.marca, model.modelo)}</Link>
             <span className="mx-1.5">/</span>
             <span className="text-ink">{version.nombre}</span>
           </nav>
@@ -67,33 +71,28 @@ export default async function VersionDetailPage({
             {/* Gallery */}
             <div className="lg:col-span-7">
               <div className="rounded-3xl aspect-[16/10] overflow-hidden border border-line">
-                <ModelImage src={coverPhoto} alt={`${model.marca} ${model.modelo} ${version.nombre}`} phLabel="exterior" />
+                <ModelImage src={coverPhoto} alt={`${model.marca} ${model.modelo} ${version.nombre}`} marca={model.marca} modelo={`${model.modelo} ${version.nombre}`} />
               </div>
-              <div className="grid grid-cols-5 gap-3 mt-3">
-                {versionPhotos.slice(1, 6).map((p, i) => (
-                  <div key={p.id} className="rounded-xl aspect-[4/3] overflow-hidden border-2 border-line">
-                    <ModelImage src={p.url} alt={`Vista ${i + 2}`} />
-                  </div>
-                ))}
-                {versionPhotos.length <= 1 &&
-                  ['exterior', 'interior', 'tablero', 'cajuela', 'ruedas'].map((view) => (
-                    <div key={view} className="ph rounded-xl aspect-[4/3] flex items-center justify-center border-2 border-line">
-                      <span className="ph-tag" style={{ fontSize: 9 }}>{view}</span>
+              {versionGallery.length > 1 && (
+                <div className="grid grid-cols-5 gap-3 mt-3">
+                  {versionGallery.slice(1, 6).map((p, i) => (
+                    <div key={p.id} className="rounded-xl aspect-[4/3] overflow-hidden border-2 border-line">
+                      <ModelImage src={p.url} alt={`${version.nombre} · vista ${i + 2}`} />
                     </div>
-                  ))
-                }
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Summary + CTA — sticky */}
             <div className="lg:col-span-5 lg:sticky lg:top-[84px]">
               <div className="flex items-center gap-3 flex-wrap">
                 <span className="text-[13px] uppercase tracking-[0.16em] text-muted-warm font-semibold">
-                  {model.marca} {model.modelo} · {model.año}
+                  {nombreModelo(model.marca, model.modelo)} · {model.año}
                 </span>
                 {units === 0 ? (
-                  <span className="inline-flex items-center gap-1.5 bg-gray-100 text-gray-500 text-[12px] font-semibold px-2.5 py-1 rounded-full">
-                    Consultar disponibilidad
+                  <span className="inline-flex items-center gap-1.5 bg-azul-50 text-azul-800 text-[12px] font-semibold px-2.5 py-1 rounded-full border border-azul-100">
+                    Bajo pedido
                   </span>
                 ) : units === 1 ? (
                   <span className="inline-flex items-center gap-1.5 bg-amber-400 text-amber-900 text-[12px] font-semibold px-2.5 py-1 rounded-full">
@@ -117,14 +116,15 @@ export default async function VersionDetailPage({
                 {version.nombre}
               </h1>
 
-              {precioDesde && (
-                <div className="mt-5">
-                  <div className="text-[13px] text-muted-warm">Precio de lista</div>
-                  <div className="font-display font-extrabold text-azul-800 text-[36px] leading-none">
-                    {formatMXN(precioDesde)}
-                  </div>
+              <div className="mt-5">
+                <div className="text-[13px] text-muted-warm">{precioDesde ? 'Precio desde' : 'Precio'}</div>
+                <div className="font-display font-extrabold text-azul-800 text-[36px] leading-none">
+                  {precioDesde ? formatMXN(precioDesde) : 'A consultar'}
                 </div>
-              )}
+                {!precioDesde && (
+                  <p className="text-[14px] text-muted-warm mt-2">Te paso el precio vigente y promociones del mes por WhatsApp.</p>
+                )}
+              </div>
 
               <a
                 href={waUrl(waMsg)}
@@ -167,7 +167,7 @@ export default async function VersionDetailPage({
           </h2>
 
           <div className="grid md:grid-cols-2 gap-x-10 gap-y-10">
-            {version.categorias.map((cat) => (
+            {categorias.map((cat) => (
               <div key={cat.id}>
                 <h3 className="font-display font-bold text-[18px] mb-3 flex items-center gap-2 text-ink">
                   <span className="w-2 h-2 rounded-full bg-azul-600 shrink-0" />
@@ -175,7 +175,6 @@ export default async function VersionDetailPage({
                 </h3>
                 <dl className="text-[15px]">
                   {cat.specs
-                    .filter((s) => s.valor !== '—')
                     .map((spec, i, arr) => (
                       <div
                         key={spec.label}
@@ -190,6 +189,20 @@ export default async function VersionDetailPage({
             ))}
           </div>
 
+          {categorias.length === 0 && (
+            <div className="bg-white border border-line rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <p className="text-[15px] text-ink/80">La ficha técnica detallada de esta versión te la comparto por WhatsApp, con el equipamiento exacto de la unidad.</p>
+              <a
+                href={waUrl(`Hola Edith, ¿me compartes la ficha técnica del ${model.marca} ${model.modelo} ${model.año} versión ${version.nombre}?`)}
+                target="_blank" rel="noopener noreferrer"
+                className="shrink-0 inline-flex items-center justify-center gap-2 bg-wa hover:bg-wa-dark text-white font-semibold px-5 h-11 rounded-full transition-colors"
+              >
+                <WaIcon size={18} />
+                Pedir ficha técnica
+              </a>
+            </div>
+          )}
+
           <p className="text-[13px] text-muted-warm mt-8">
             Specs de referencia con fines ilustrativos. El equipamiento exacto puede variar según el lote. Te confirmo los detalles de la unidad específica por WhatsApp.
           </p>
@@ -198,8 +211,30 @@ export default async function VersionDetailPage({
         {/* ── Financiamiento + Disponibilidad ────────────────────────────────── */}
         <section className="bg-azul-900 text-white">
           <div className="max-w-[1200px] mx-auto px-5 py-14 grid lg:grid-cols-2 gap-8 items-start">
-            {precioDesde && (
+            {precioDesde ? (
               <FinanceCalculator price={precioDesde} modelName={`${model.marca} ${model.modelo} ${version.nombre}`} />
+            ) : (
+              <div className="bg-white/5 border border-white/10 rounded-3xl p-7">
+                <span className="text-[13px] uppercase tracking-[0.16em] text-azul-200 font-semibold">Financiamiento</span>
+                <h2 className="font-display font-extrabold text-[26px] sm:text-[30px] leading-tight mt-2 text-white">Arma tu mensualidad</h2>
+                <p className="text-azul-100/75 text-[15px] mt-1.5">Enganche desde el 20% y plazos de 12 a 60 meses. Dime cuánto quieres dar de enganche y te armo el plan con el precio vigente.</p>
+                <ul className="mt-5 space-y-2.5 text-[15px] text-white">
+                  {['Planes de marca y bancarios', 'Aceptamos tu auto a cuenta', 'Te ayudo con la pre-aprobación'].map((item) => (
+                    <li key={item} className="flex items-center gap-3">
+                      <span className="w-5 h-5 rounded-full bg-wa text-white grid place-items-center text-[12px] shrink-0">✓</span>
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <a
+                  href={waUrl(`Hola Edith, quiero financiar el ${model.marca} ${model.modelo} ${model.año} versión ${version.nombre}. ¿Me ayudas a calcular mi mensualidad?`)}
+                  target="_blank" rel="noopener noreferrer"
+                  className="mt-6 w-full inline-flex items-center justify-center gap-2.5 bg-wa hover:bg-wa-dark text-white font-bold text-[16px] py-3.5 rounded-full transition-colors"
+                >
+                  <WaIcon size={20} />
+                  Calcular mi mensualidad
+                </a>
+              </div>
             )}
 
             {/* Disponibilidad */}
@@ -269,11 +304,12 @@ export default async function VersionDetailPage({
                   className="bg-white border border-line rounded-2xl p-5 hover:shadow-lg transition-all"
                 >
                   <div className="font-display font-bold text-[18px] text-ink">{v.nombre}</div>
-                  {precioDesde && (
-                    <div className="font-display font-extrabold text-azul-800 text-[20px] mt-1">
-                      {formatMXN(precioDesde)}
-                    </div>
-                  )}
+                  <div className="font-display font-extrabold text-azul-800 text-[20px] mt-1">
+                    {(() => {
+                      const p = preciosPorVersion[v.id] ?? entry?.precioDesde ?? null
+                      return p ? `desde ${formatMXN(p)}` : 'Precio a consultar'
+                    })()}
+                  </div>
                   <div className="text-[13px] text-muted-warm mt-1">{model.marca} · {model.año}</div>
                 </Link>
               ))}
