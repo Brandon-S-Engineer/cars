@@ -84,7 +84,9 @@ export async function POST(req: Request) {
     }
 
     const headers = rows[startRow] ?? []
-    const dataRows = rows.slice(startRow + 1).filter((r) => r.some((c) => c.trim()))
+    // Some tabs (TRANSITO) repeat the header row further down — drop those copies
+    const headerKey = headers.join('|')
+    const dataRows = rows.slice(startRow + 1).filter((r) => r.some((c) => c.trim()) && r.join('|') !== headerKey)
     totalRows += dataRows.length
 
     return [{ name, headers, rows: dataRows }]
