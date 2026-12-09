@@ -47,6 +47,17 @@ function parseCSV(csv: string): string[][] {
   return rows
 }
 
+// Inventory header rows always carry at least one of these column titles.
+const HEADER_HINT = /\bvin\b|descripci|cepos/i
+
+/** Index of the inventory header row within the first rows, or -1 if this isn't inventory. */
+function findHeaderRow(rows: string[][]): number {
+  for (let i = 0; i < Math.min(rows.length, 10); i++) {
+    if (rows[i].some((c) => HEADER_HINT.test(c) && c.length < 60)) return i
+  }
+  return -1
+}
+
 export async function POST(req: Request) {
   let body: unknown
   try { body = await req.json() } catch {
@@ -59,21 +70,29 @@ export async function POST(req: Request) {
   }
 
   let totalRows = 0
+  const rejected: string[] = []
 
-  const tabsData = parsed.data.tabs.map(({ name, csv }) => {
+  const tabsData = parsed.data.tabs.flatMap(({ name, csv }) => {
     const rows = parseCSV(csv)
-    if (rows.length < 2) return { name, headers: [], rows: [] }
-
-    const nonEmpty0 = rows[0].filter(Boolean).length
-    const nonEmpty1 = (rows[1] ?? []).filter(Boolean).length
-    const startRow = nonEmpty0 <= 3 && nonEmpty1 > nonEmpty0 ? 1 : 0
+    // Only accept something that looks like an inventory sheet. When a tab name doesn't
+    // exist, Google silently returns the spreadsheet's FIRST sheet instead — which has been
+    // an unrelated form with a customer's personal data. Never store that.
+    const startRow = findHeaderRow(rows)
+    if (startRow < 0) {
+      rejected.push(name)
+      return []
+    }
 
     const headers = rows[startRow] ?? []
     const dataRows = rows.slice(startRow + 1).filter((r) => r.some((c) => c.trim()))
     totalRows += dataRows.length
 
-    return { name, headers, rows: dataRows }
+    return [{ name, headers, rows: dataRows }]
   })
+
+  if (tabsData.length === 0) {
+    return NextResponse.json({ ok: false, rejected }, { status: 422, headers: CORS })
+  }
 
   const spreadsheetId = parsed.data.spreadsheetId ?? 'extension-sync'
 
@@ -109,5 +128,5 @@ export async function POST(req: Request) {
     },
   })
 
-  return NextResponse.json({ ok: true, rows: totalRows }, { headers: CORS })
+  return NextResponse.json({ ok: true, rows: totalRows, rejected }, { headers: CORS })
 }
